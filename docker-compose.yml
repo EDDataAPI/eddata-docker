@@ -18,6 +18,10 @@ volumes:
   eddata-discord-data:
     driver: local
 
+networks:
+  dokploy-network:
+    external: true
+
 services:
   # Collector - starts first and manages the 4 SQLite databases
   eddata-collector:
@@ -210,6 +214,9 @@ services:
         condition: service_healthy
     volumes:
       - eddata-discord-data:/app/data
+    networks:
+      - default
+      - dokploy-network
     environment:
       - NODE_ENV=production
       - DISCORD_TOKEN=${DISCORD_TOKEN}
