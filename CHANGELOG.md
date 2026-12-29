@@ -7,17 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Switched `eddata-collector`, `eddata-api`, `eddata-auth`, and `eddata-www` in `docker-compose.yml` from `ports:` (host-published ephemeral ports) to `expose:` so all services are reachable exclusively through Traefik on the internal Docker network.
+
 ### Added
-- New features will be listed here
-
-### Changed
-- Changes will be listed here
-
-### Fixed
-- Fixes will be listed here
-
-### Removed
-- Removals will be listed here
+- Added `eddata-discord` service (`ghcr.io/eddataapi/eddata-discord:latest`, 256 MB memory limit, `expose: ["3004"]`) with persistent `eddata-discord-data` volume.
 
 ---
 
