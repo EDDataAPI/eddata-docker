@@ -1,5 +1,11 @@
-# EDData - Docker Compose für Dokdploy
-# Alle Services für EDData API Plattform
+# EDData Platform - Docker Compose for Dokploy
+# Tuned for an 8GB RAM Server (Total container limits: 5.0GB -> ~3.0GB left for OS, Dokploy, Traefik & SQLite Page Cache)
+#
+# Memory Budget:
+#   - eddata-collector : 2.0GB limit (Node heap 768MB, SQLite caches ~480MB, temp_store=FILE)
+#   - eddata-api       : 1.5GB limit (Node heap 512MB, 2 SQLite workers @ 16MB cache each)
+#   - eddata-www       : 1.0GB limit (Node heap 512MB, Next.js standalone)
+#   - eddata-auth      : 0.5GB limit (Node heap 256MB, SQLite cache 16MB)
 
 volumes:
   eddata-data:
@@ -10,7 +16,7 @@ volumes:
     driver: local
 
 services:
-  # Collector - MUSS als erstes gestartet werden
+  # Collector - starts first and manages the 4 SQLite databases
   eddata-collector:
     image: ghcr.io/eddataapi/eddata-collector:latest
     pull_policy: always
@@ -22,63 +28,52 @@ services:
     environment:
       - NODE_ENV=production
       - EDDN_SERVER=${EDDN_SERVER:-tcp://eddn.edcd.io:9500}
-      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.dev}
-      - EDDATA_DOWNLOADS_BASE_URL=${EDDATA_DOWNLOADS_BASE_URL}
+      - EDDN_IDLE_TIMEOUT_MS=${EDDN_IDLE_TIMEOUT_MS:-300000}
+      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.app}
+      - EDDATA_ALLOWED_ORIGINS=${EDDATA_ALLOWED_ORIGINS:-https://eddata.app,https://www.eddata.app}
+      - EDDATA_ADMIN_TOKEN=${EDDATA_ADMIN_TOKEN}
+      - EDDATA_DOWNLOADS_BASE_URL=${EDDATA_DOWNLOADS_BASE_URL:-https://downloads.eddata.app}
       - EDDATA_DATA_DIR=/app/eddata-data
       - EDDATA_CACHE_DIR=/app/eddata-data/cache
       - EDDATA_BACKUP_DIR=/app/eddata-backup
       - EDDATA_DOWNLOADS_DIR=/app/eddata-downloads
       - EDDATA_COLLECTOR_LOCAL_PORT=3002
-      # Database settings
+      # Database files
       - EDDATA_SYSTEMS_DB=/app/eddata-data/systems.db
       - EDDATA_LOCATIONS_DB=/app/eddata-data/locations.db
       - EDDATA_STATIONS_DB=/app/eddata-data/stations.db
       - EDDATA_TRADE_DB=/app/eddata-data/trade.db
-      # Maintenance settings
-      - MAINTENANCE_DAY_OF_WEEK=${MAINTENANCE_DAY_OF_WEEK:-0}
-      - MAINTENANCE_WINDOW_START_HOUR=${MAINTENANCE_WINDOW_START_HOUR:-2}
-      - MAINTENANCE_WINDOW_END_HOUR=${MAINTENANCE_WINDOW_END_HOUR:-6}
-      # Performance: Skip startup maintenance for faster restarts (default: false)
-      # Snapshots and stats take 10-20 minutes with large DBs - better to run via cron
+      # Maintenance window (UTC)
+      - MAINTENANCE_DAY_OF_WEEK=${MAINTENANCE_DAY_OF_WEEK:-4}
+      - MAINTENANCE_WINDOW_START_HOUR=${MAINTENANCE_WINDOW_START_HOUR:-7}
+      - MAINTENANCE_WINDOW_END_HOUR=${MAINTENANCE_WINDOW_END_HOUR:-9}
+      # Performance flags for 8GB RAM server
       - SKIP_STARTUP_MAINTENANCE=${SKIP_STARTUP_MAINTENANCE:-false}
-      # Performance: Skip slow regional commodity reports (Core Systems, Colonia)
-      # These take 5-10 minutes and are rarely used - skip them to speed up stats by 80%
       - SKIP_REGIONAL_COMMODITY_REPORTS=${SKIP_REGIONAL_COMMODITY_REPORTS:-true}
-      # Performance: Skip expensive index creation on startup (first run only)
-      # New indexes are created in background - prevents 5-10 min startup delay
       - SKIP_EXPENSIVE_INDEXES=${SKIP_EXPENSIVE_INDEXES:-false}
-      # Performance: Skip database integrity checks on startup
-      # Only needed after crashes/corruption - saves 2-5 minutes for large DBs
       - SKIP_INTEGRITY_CHECKS=${SKIP_INTEGRITY_CHECKS:-true}
-      # Performance: Skip trade.db snapshots to prevent OOM kills
-      # trade.db is 7GB+ and requires significant RAM for snapshotting
-      # Set to 'true' on servers with <16GB RAM (default: false for 12GB server)
-      - SKIP_TRADE_DB_SNAPSHOTS=${SKIP_TRADE_DB_SNAPSHOTS:-false}
-      # Performance optimizations
-      - NODE_OPTIONS=--max-old-space-size=6144
-      - UV_THREADPOOL_SIZE=16
-      # SQLite optimization: 3GB cache for ~5GB database (server has 12GB RAM total)
-      # Memory distribution: 2.5GB Node.js + 3GB SQLite + 3GB OS Cache + 1GB overhead
-      # Database cleaned: 7.5GB → 5GB after 30-day retention cleanup + VACUUM
-    # Resource limits for production deployment (server has 12GB RAM total)
+      - SKIP_TRADE_DB_SNAPSHOTS=${SKIP_TRADE_DB_SNAPSHOTS:-true}
+      # Runtime tuning (8GB RAM server)
+      - NODE_OPTIONS=--max-old-space-size=768
+      - UV_THREADPOOL_SIZE=4
     deploy:
       resources:
         limits:
           cpus: '2.0'
-          memory: 10G
+          memory: 2G
         reservations:
-          cpus: '1.0'
-          memory: 3G
+          cpus: '0.5'
+          memory: 512M
     ports:
       - 3002
     healthcheck:
-      test: ["CMD", "node", "-e", "const http = require('http'); const options = { hostname: 'localhost', port: 3002, path: '/health', timeout: 5000 }; const req = http.request(options, (res) => { process.exit(res.statusCode === 200 ? 0 : 1); }); req.on('error', () => process.exit(1)); req.on('timeout', () => process.exit(1)); req.end();"]
-      interval: 60s
-      timeout: 30s
+      test: ["CMD", "node", "-e", "const http = require('http'); const req = http.request({ hostname: '127.0.0.1', port: 3002, path: '/health', timeout: 5000 }, (res) => process.exit(res.statusCode === 200 ? 0 : 1)); req.on('error', () => process.exit(1)); req.on('timeout', () => { req.destroy(); process.exit(1); }); req.end();"]
+      interval: 30s
+      timeout: 10s
       retries: 5
-      start_period: 30m
+      start_period: 120s
 
-  # API - Startet nach Collector
+  # API - read-only access to collector SQLite databases
   eddata-api:
     image: ghcr.io/eddataapi/eddata-api:latest
     pull_policy: always
@@ -92,24 +87,36 @@ services:
       - eddata-downloads:/app/eddata-downloads:ro
     environment:
       - NODE_ENV=production
-      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.dev}
-      - EDDATA_API_BASE_URL=${EDDATA_API_BASE_URL:-https://api.${EDDATA_DOMAIN:-eddata.dev}}
+      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.app}
+      - EDDATA_ALLOWED_ORIGINS=${EDDATA_ALLOWED_ORIGINS:-https://eddata.app,https://www.eddata.app,https://auth.eddata.app}
+      - EDDATA_ADMIN_TOKEN=${EDDATA_ADMIN_TOKEN}
+      - EDDATA_API_BASE_URL=${EDDATA_API_BASE_URL:-https://api.${EDDATA_DOMAIN:-eddata.app}}
       - EDDATA_API_LOCAL_PORT=3001
       - EDDATA_DATA_DIR=/app/eddata-data
       - EDDATA_CACHE_DIR=/app/eddata-data/cache
       - EDDATA_BACKUP_DIR=/app/eddata-backup
       - EDDATA_DOWNLOADS_DIR=/app/eddata-downloads
-      # Collector connection for stats refresh
       - EDDATA_COLLECTOR_HOST=eddata-collector
       - EDDATA_COLLECTOR_LOCAL_PORT=3002
+      - EDDATA_DB_WORKERS=${EDDATA_DB_WORKERS:-2}
+      - NODE_OPTIONS=--max-old-space-size=512
+      - UV_THREADPOOL_SIZE=4
+    deploy:
+      resources:
+        limits:
+          cpus: '1.5'
+          memory: 1536M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
     ports:
       - 3001
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/api/v2/stats', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3001/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 1h
+      start_period: 60s
 
   # Auth Service
   eddata-auth:
@@ -125,28 +132,38 @@ services:
       - eddata-downloads:/app/eddata-downloads
     environment:
       - NODE_ENV=production
-      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.dev}
-      - EDDATA_AUTH_BASE_URL=${EDDATA_AUTH_BASE_URL:-https://auth.${EDDATA_DOMAIN:-eddata.dev}}
-      - EDDATA_WWW_BASE_URL=${EDDATA_WWW_BASE_URL:-https://${EDDATA_DOMAIN:-eddata.dev}}
+      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.app}
+      - EDDATA_ALLOWED_ORIGINS=${EDDATA_ALLOWED_ORIGINS:-https://eddata.app,https://www.eddata.app,https://api.eddata.app}
+      - EDDATA_AUTH_BASE_URL=${EDDATA_AUTH_BASE_URL:-https://auth.${EDDATA_DOMAIN:-eddata.app}}
+      - EDDATA_WWW_BASE_URL=${EDDATA_WWW_BASE_URL:-https://${EDDATA_DOMAIN:-eddata.app}}
       - EDDATA_AUTH_LOCAL_PORT=3003
-      - EDDATA_AUTH_COOKIE_DOMAIN=${EDDATA_AUTH_COOKIE_DOMAIN:-.${EDDATA_DOMAIN:-eddata.dev}}
+      - EDDATA_AUTH_COOKIE_DOMAIN=${EDDATA_AUTH_COOKIE_DOMAIN:-.${EDDATA_DOMAIN:-eddata.app}}
       - EDDATA_DATA_DIR=/app/eddata-data
       - EDDATA_CACHE_DIR=/app/eddata-data/cache
       - EDDATA_BACKUP_DIR=/app/eddata-backup
-      # Security - Diese Werte MÜSSEN über .env gesetzt werden!
+      # Required secrets (set in Dokploy Environment)
       - EDDATA_SESSION_SECRET=${EDDATA_SESSION_SECRET}
       - EDDATA_AUTH_JWT_SECRET=${EDDATA_AUTH_JWT_SECRET}
       - EDDATA_AUTH_CLIENT_ID=${EDDATA_AUTH_CLIENT_ID}
+      - NODE_OPTIONS=--max-old-space-size=256
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.1'
+          memory: 128M
     ports:
       - 3003
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3003/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3003/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 1h
+      start_period: 60s
 
-  # WWW - Frontend
+  # WWW - Next.js Frontend
   eddata-www:
     image: ghcr.io/eddataapi/eddata-www:latest
     pull_policy: always
@@ -158,15 +175,24 @@ services:
         condition: service_healthy
     environment:
       - NODE_ENV=production
-      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.dev}
-      - EDDATA_API_BASE_URL=${EDDATA_API_BASE_URL:-https://api.${EDDATA_DOMAIN:-eddata.dev}}
-      - EDDATA_AUTH_BASE_URL=${EDDATA_AUTH_BASE_URL:-https://auth.${EDDATA_DOMAIN:-eddata.dev}}
+      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.app}
+      - EDDATA_API_BASE_URL=${EDDATA_API_BASE_URL:-https://api.${EDDATA_DOMAIN:-eddata.app}}
+      - EDDATA_AUTH_BASE_URL=${EDDATA_AUTH_BASE_URL:-https://auth.${EDDATA_DOMAIN:-eddata.app}}
       - EDDATA_CACHE_DIR=/app/eddata-data/cache
+      - NODE_OPTIONS=--max-old-space-size=512
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
     ports:
       - 3000
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 1h
+      start_period: 60s
