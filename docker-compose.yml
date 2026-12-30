@@ -50,16 +50,17 @@ services:
       - EDDATA_LOCATIONS_DB=/app/eddata-data/locations.db
       - EDDATA_STATIONS_DB=/app/eddata-data/stations.db
       - EDDATA_TRADE_DB=/app/eddata-data/trade.db
-      # Maintenance window (UTC)
+      # Database maintenance & retention (daily batched cleanup + incremental auto-vacuum)
       - MAINTENANCE_DAY_OF_WEEK=${MAINTENANCE_DAY_OF_WEEK:-4}
       - MAINTENANCE_WINDOW_START_HOUR=${MAINTENANCE_WINDOW_START_HOUR:-7}
       - MAINTENANCE_WINDOW_END_HOUR=${MAINTENANCE_WINDOW_END_HOUR:-9}
+      - TRADE_DATA_MAX_AGE_DAYS=${TRADE_DATA_MAX_AGE_DAYS:-15}
+      - OUTFITTING_SHIPYARD_MAX_AGE_DAYS=${OUTFITTING_SHIPYARD_MAX_AGE_DAYS:-30}
       # Performance flags for 8GB RAM server
       - SKIP_STARTUP_MAINTENANCE=${SKIP_STARTUP_MAINTENANCE:-false}
       - SKIP_REGIONAL_COMMODITY_REPORTS=${SKIP_REGIONAL_COMMODITY_REPORTS:-true}
       - SKIP_EXPENSIVE_INDEXES=${SKIP_EXPENSIVE_INDEXES:-false}
       - SKIP_INTEGRITY_CHECKS=${SKIP_INTEGRITY_CHECKS:-true}
-      - SKIP_TRADE_DB_SNAPSHOTS=${SKIP_TRADE_DB_SNAPSHOTS:-true}
       # Runtime tuning (8GB RAM server)
       - NODE_OPTIONS=--max-old-space-size=768
       - UV_THREADPOOL_SIZE=4
