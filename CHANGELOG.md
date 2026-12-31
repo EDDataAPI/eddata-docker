@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Added `SECURITY.md` and `.github/dependabot.yml` (docker-compose, github-actions).
 - Switched `eddata-collector`, `eddata-api`, `eddata-auth`, and `eddata-www` in `docker-compose.yml` from `ports:` (host-published ephemeral ports) to `expose:` so all services are reachable exclusively through Traefik on the internal Docker network.
 
 ### Added
