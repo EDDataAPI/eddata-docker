@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Switched `eddata-collector`, `eddata-api`, `eddata-auth`, and `eddata-www` in `docker-compose.yml` from `ports:` (host-published ephemeral ports) to `expose:` so all services are reachable exclusively through Traefik on the internal Docker network.
 
 ### Added
+- Added optional Cloudflare R2 environment variables (`R2_ACCOUNT_ID`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_DOWNLOADS_BUCKET`, `R2_BACKUPS_BUCKET`, `R2_DAILY_BACKUP`) to `eddata-collector` in `docker-compose.yml`.
 - Added `eddata-discord` service (`ghcr.io/eddataapi/eddata-discord:latest`, 256 MB memory limit, `expose: ["3004"]`) with persistent `eddata-discord-data` volume.
 
 ---
