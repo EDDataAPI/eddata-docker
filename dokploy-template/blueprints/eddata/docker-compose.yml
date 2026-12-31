@@ -9,17 +9,24 @@ services:
     environment:
       - NODE_ENV=production
       - EDDN_SERVER=tcp://eddn.edcd.io:9500
+      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.app}
+      - EDDATA_ALLOWED_ORIGINS=${EDDATA_ALLOWED_ORIGINS:-https://eddata.app,https://www.eddata.app}
+      - EDDATA_ADMIN_TOKEN=${EDDATA_ADMIN_TOKEN:-}
       - EDDATA_DATA_DIR=/app/eddata-data
       - EDDATA_BACKUP_DIR=/app/eddata-backup
       - EDDATA_DOWNLOADS_DIR=/app/eddata-downloads
-    ports:
-      - 3002
+    expose:
+      - "3002"
+    deploy:
+      resources:
+        limits:
+          memory: 2G
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3002/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
+      test: ["CMD", "node", "-e", "const http = require('http'); const req = http.request({ hostname: '127.0.0.1', port: 3002, path: '/health', timeout: 5000 }, (r) => process.exit(r.statusCode === 200 ? 0 : 1)); req.on('error', () => process.exit(1)); req.on('timeout', () => { req.destroy(); process.exit(1); }); req.end();"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 1h
+      start_period: 60s
 
   eddata-api:
     image: ghcr.io/eddataapi/eddata-api:latest
@@ -33,18 +40,27 @@ services:
       - eddata-downloads:/app/eddata-downloads:ro
     environment:
       - NODE_ENV=production
+      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.app}
+      - EDDATA_ALLOWED_ORIGINS=${EDDATA_ALLOWED_ORIGINS:-https://eddata.app,https://www.eddata.app,https://auth.eddata.app}
+      - EDDATA_ADMIN_TOKEN=${EDDATA_ADMIN_TOKEN:-}
+      - EDDATA_COLLECTOR_HOST=eddata-collector
+      - EDDATA_COLLECTOR_LOCAL_PORT=3002
       - EDDATA_DATA_DIR=/app/eddata-data
       - EDDATA_CACHE_DIR=/app/eddata-data/cache
       - EDDATA_BACKUP_DIR=/app/eddata-backup
       - EDDATA_DOWNLOADS_DIR=/app/eddata-downloads
-    ports:
-      - 3001
+    expose:
+      - "3001"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/api/v2/stats', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
+      test: ["CMD", "node", "-e", "const http = require('http'); const req = http.request({ hostname: '127.0.0.1', port: 3001, path: '/api/health', timeout: 5000 }, (r) => process.exit(r.statusCode === 200 ? 0 : 1)); req.on('error', () => process.exit(1)); req.on('timeout', () => { req.destroy(); process.exit(1); }); req.end();"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 1h
+      start_period: 60s
 
   eddata-auth:
     image: ghcr.io/eddataapi/eddata-auth:latest
@@ -56,15 +72,22 @@ services:
       - eddata-data:/app/eddata-data
     environment:
       - NODE_ENV=production
+      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.app}
+      - EDDATA_ALLOWED_ORIGINS=${EDDATA_ALLOWED_ORIGINS:-https://eddata.app,https://www.eddata.app,https://api.eddata.app}
+      - EDDATA_ADMIN_TOKEN=${EDDATA_ADMIN_TOKEN:-}
       - EDDATA_DATA_DIR=/app/eddata-data
-    ports:
-      - 3003
+    expose:
+      - "3003"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3003/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
+      test: ["CMD", "node", "-e", "const http = require('http'); const req = http.request({ hostname: '127.0.0.1', port: 3003, path: '/health', timeout: 5000 }, (r) => process.exit(r.statusCode === 200 ? 0 : 1)); req.on('error', () => process.exit(1)); req.on('timeout', () => { req.destroy(); process.exit(1); }); req.end();"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 1h
+      start_period: 60s
 
   eddata-www:
     image: ghcr.io/eddataapi/eddata-www:latest
@@ -76,14 +99,18 @@ services:
         condition: service_healthy
     environment:
       - NODE_ENV=production
-    ports:
-      - 3000
+    expose:
+      - "3000"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
+      test: ["CMD", "node", "-e", "const http = require('http'); const req = http.request({ hostname: '127.0.0.1', port: 3000, path: '/api/health', timeout: 5000 }, (r) => process.exit(r.statusCode === 200 ? 0 : 1)); req.on('error', () => process.exit(1)); req.on('timeout', () => { req.destroy(); process.exit(1); }); req.end();"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 1h
+      start_period: 60s
 
 volumes:
   eddata-data:

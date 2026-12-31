@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Hardened `dokploy-template/blueprints/eddata/docker-compose.yml`: switched all services from `ports:` to `expose:`, added container memory limits, wired inter-service env vars (`EDDATA_DOMAIN`, `EDDATA_ALLOWED_ORIGINS`, `EDDATA_ADMIN_TOKEN`, `EDDATA_COLLECTOR_HOST`), and standardized healthchecks to `127.0.0.1` + `/api/health` / `/health` with error/timeout guards and `start_period: 60s`.
 - Added `SECURITY.md` and `.github/dependabot.yml` (docker-compose, github-actions).
 - Switched `eddata-collector`, `eddata-api`, `eddata-auth`, and `eddata-www` in `docker-compose.yml` from `ports:` (host-published ephemeral ports) to `expose:` so all services are reachable exclusively through Traefik on the internal Docker network.
 
